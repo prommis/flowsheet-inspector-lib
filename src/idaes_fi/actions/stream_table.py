@@ -93,7 +93,9 @@ class StreamTable(Action):
                             source=source.name, destination=destination.name
                         )
                     except Exception as exc:
-                        self.log.warning("Cannot read endpoints for %s: %s", column, exc)
+                        self.log.warning(
+                            "Cannot read endpoints for %s: %s", column, exc
+                        )
             except Exception as exc:
                 self.log.warning("Cannot list connections for %s: %s", name, exc)
         return endpoints
