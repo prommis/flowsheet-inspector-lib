@@ -18,11 +18,18 @@
 """Stream table action."""
 
 from idaes.core.util.tables import create_stream_table_ui
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pyomo.network import Arc
 
 from idaes_fi.action_base import Action
 from idaes_fi import FlowsheetRunner
+
+
+class StreamEndpoints(BaseModel):
+    """Full port paths for one directed stream."""
+
+    source: str
+    destination: str
 
 
 class StreamTable(Action):
@@ -37,6 +44,8 @@ class StreamTable(Action):
         #: rows, where each value is a tuple of the value and fixed/free/parameter/expression
         #: allow None for value (if variable is not present in this stream)
         data: list[list[tuple[float | None, str | None]]]
+        # Keyed by stream column name. Older reports have no endpoint information.
+        endpoints: dict[str, StreamEndpoints] = Field(default_factory=dict)
 
     def __init__(self, runner, **kwargs):
         assert isinstance(runner, FlowsheetRunner)  # makes no sense otherwise
@@ -64,7 +73,30 @@ class StreamTable(Action):
         dd["units"] = [str(r[0]) for r in dd["data"]]  # copy Units obj, convert to str
         dd["data"] = self._convert_data(dd["data"])
 
+        dd["endpoints"] = self._collect_endpoints(streams)
         self._stream_table = dd
+
+    def _collect_endpoints(self, streams: dict[str, Arc]) -> dict[str, StreamEndpoints]:
+        """Read optional port paths without interrupting stream table reporting."""
+        endpoints = {}
+        for name, component in streams.items():
+            try:
+                for index, arc in component.items():
+                    # Use the same column keys as IDAES stream_states_dict.
+                    column = name if index is None else f"{name}[{index}]"
+                    try:
+                        source, destination = arc.source, arc.destination
+                        if source is None or destination is None:
+                            self.log.warning("No directed endpoints for %s", column)
+                            continue
+                        endpoints[column] = StreamEndpoints(
+                            source=source.name, destination=destination.name
+                        )
+                    except Exception as exc:
+                        self.log.warning("Cannot read endpoints for %s: %s", column, exc)
+            except Exception as exc:
+                self.log.warning("Cannot list connections for %s: %s", name, exc)
+        return endpoints
 
     @classmethod
     def _convert_data(
